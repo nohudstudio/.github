@@ -1,0 +1,5 @@
+[package]
+name = "nohud/example"
+version = "0.1.0"
+registry = "https://github.com/nohudstudio/wally-index"
+realm = "shared"

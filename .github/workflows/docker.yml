@@ -1,4 +1,3 @@
-# Builds a Docker image, stores it in GitHub's registry, and can deploy it with Portainer.
 name: Docker
 
 on:

@@ -7,7 +7,7 @@ addresses, keys and place IDs out of it.
 | --- | --- |
 | [`docker.yml`](.github/workflows/docker.yml) | Builds an image, stores it in GitHub's registry, and can deploy it with Portainer |
 | [`roblox-place.yml`](.github/workflows/roblox-place.yml) | Checks and builds a game, and can publish it to Roblox |
-| [`roblox-package.yml`](.github/workflows/roblox-package.yml) | Checks and builds the studio's packages, and releases one when it is tagged |
+| [`roblox-package.yml`](.github/workflows/roblox-package.yml) | Checks and builds the studio's packages, and publishes new versions with Wally |
 
 To use one, open the other repository's **Actions > New workflow** and choose it from the
 organization's list, or copy its file from `workflow-templates`.
@@ -40,8 +40,11 @@ overwritten, so save it into the repository first.
 
 ## Roblox packages
 
-Each package is a folder in `packages` with its own `default.project.json`. Push a tag such as
-`Inventory-v1.2.0` to release it as an `.rbxm` file.
+Each package is a folder in `packages` with its own `default.project.json` and `wally.toml`. Raise
+the version in `wally.toml`, and the package is published when the change reaches the main branch.
+The repository needs the secret `WALLY_WRITE_KEY`.
+
+A game that uses packages lists them in its own `wally.toml`, and needs the secret `WALLY_READ_KEY`.
 
 ## Changing a workflow
 

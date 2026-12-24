@@ -1,6 +1,5 @@
 name: Place
 
-# Every push to the main branch goes to the test place. A tag such as v1.2.0 goes live.
 on:
   push:
     branches: [$default-branch]
@@ -13,7 +12,7 @@ jobs:
     permissions:
       contents: read
     with:
-      # Set LIVE_PLACE_ID and TEST_PLACE_ID under Settings > Secrets and variables > Actions > Variables.
       place-id: ${{ github.ref_type == 'tag' && vars.LIVE_PLACE_ID || vars.TEST_PLACE_ID }}
     secrets:
+      WALLY_READ_KEY: ${{ secrets.WALLY_READ_KEY }}
       ROBLOX_API_KEY: ${{ github.ref_type == 'tag' && secrets.LIVE_ROBLOX_API_KEY || secrets.TEST_ROBLOX_API_KEY }}
