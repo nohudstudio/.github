@@ -1,0 +1,80 @@
+# Checks and builds every studio package. A tag such as Name-v1.2.0 also releases that package
+# as a model file on the repository's Releases page.
+name: Roblox packages
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Folder that holds rokit.toml and the packages folder.
+        type: string
+        default: .
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rokit
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o rokit.zip https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip
+          unzip -q rokit.zip -d rokit
+          chmod +x rokit/rokit
+          rokit/rokit self-install
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+      - name: Install the tools in rokit.toml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: rokit install --no-trust-check
+      - run: stylua --check .
+      - run: selene packages
+      - name: Build each package
+        run: |
+          mkdir "$RUNNER_TEMP/models"
+          for package in packages/*/; do
+            [ -d "$package" ] || continue
+            rojo build "$package" -o "$RUNNER_TEMP/models/$(basename "$package").rbxm"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: ${{ runner.temp }}/models
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^([A-Za-z0-9_]+)-v([0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?)$ ]]; then
+            echo "::error::Tags must look like Name-v1.2.0."
+            exit 1
+          fi
+          name=${BASH_REMATCH[1]} version=${BASH_REMATCH[2]} prerelease=${BASH_REMATCH[3]}
+          if [ ! -f "$name.rbxm" ]; then
+            echo "::error::There is no package named $name."
+            exit 1
+          fi
+          options=(--title "$name $version" --generate-notes --verify-tag)
+          [ -n "$prerelease" ] && options+=(--prerelease)
+          gh release create "$TAG" "$name.rbxm" "${options[@]}"

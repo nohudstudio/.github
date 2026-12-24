@@ -1,0 +1,3 @@
+FROM alpine:3
+ARG COMMIT_SHA
+RUN test -n "$COMMIT_SHA"

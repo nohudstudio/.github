@@ -1,0 +1,9 @@
+{
+	"name": "test-place",
+	"tree": {
+		"$className": "DataModel",
+		"ServerScriptService": {
+			"Server": { "$path": "src" }
+		}
+	}
+}

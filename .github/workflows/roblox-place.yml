@@ -1,0 +1,111 @@
+# Checks and builds a Roblox place with Rojo, and can publish it.
+# Publishing replaces the whole place, so everything in it must come from the repository.
+name: Roblox place
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Folder that holds rokit.toml and the project file.
+        type: string
+        default: .
+      project:
+        type: string
+        default: default.project.json
+      source:
+        description: Folder of Luau code to lint.
+        type: string
+        default: src
+      place-id:
+        description: Place to upload to. Leave empty to only check and build.
+        type: string
+        default: ""
+      publish:
+        description: Make the upload live. When false, it is saved as a version without going live.
+        type: boolean
+        default: true
+    secrets:
+      ROBLOX_API_KEY:
+        description: Open Cloud key limited to the one experience.
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory }}
+    env:
+      PROJECT: ${{ inputs.project }}
+      SOURCE: ${{ inputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rokit
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o rokit.zip https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip
+          unzip -q rokit.zip -d rokit
+          chmod +x rokit/rokit
+          rokit/rokit self-install
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+      - name: Install the tools in rokit.toml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: rokit install --no-trust-check
+      - run: stylua --check .
+      - run: selene "$SOURCE"
+      - run: rojo build "$PROJECT" -o "$RUNNER_TEMP/place.rbxl"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: place
+          path: ${{ runner.temp }}/place.rbxl
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: inputs.place-id != '' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    concurrency: roblox-place-${{ inputs.place-id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: place
+      - name: Upload to Roblox
+        env:
+          API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          PLACE_ID: ${{ inputs.place-id }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ -z "$API_KEY" ]; then
+            echo "::error::Add the ROBLOX_API_KEY secret to this repository."
+            exit 1
+          fi
+          api=https://apis.roblox.com/assets/v1
+          request=$(jq -nc --arg id "$PLACE_ID" --argjson published "$PUBLISH" \
+            '{assetId: $id, assetType: "Place", published: $published}')
+          result=$(curl --fail-with-body --silent --show-error -X PATCH "$api/assets/$PLACE_ID" \
+            -H "x-api-key: $API_KEY" \
+            --form-string "request=$request" \
+            -F "fileContent=@place.rbxl;type=application/octet-stream") || { echo "$result"; exit 1; }
+          operation=$(jq -er .path <<< "$result")
+
+          # Roblox processes the upload after accepting it.
+          for _ in $(seq 60); do
+            result=$(curl --fail-with-body --silent --show-error --retry 3 "$api/$operation" \
+              -H "x-api-key: $API_KEY") || { echo "$result"; exit 1; }
+            [ "$(jq -r .done <<< "$result")" = true ] && break
+            sleep 5
+          done
+          if ! jq -e '.done == true and .error == null' <<< "$result" > /dev/null; then
+            echo "::error::Roblox did not finish the upload."
+            echo "$result"
+            exit 1
+          fi
+          jq -r '"Version \(.response.revisionId), live: \(.response.isPublished)"' <<< "$result" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

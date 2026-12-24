@@ -1,0 +1,39 @@
+# Runs the shared workflows on the small projects in tests, without publishing anything.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+  docker:
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      image: nohudstudio/workflow-test
+      context: tests/docker
+      dockerfile: tests/docker/Dockerfile
+      push: false
+  place:
+    uses: ./.github/workflows/roblox-place.yml
+    permissions:
+      contents: read
+    with:
+      directory: tests/place
+  packages:
+    uses: ./.github/workflows/roblox-package.yml
+    permissions:
+      contents: write
+    with:
+      directory: tests/packages
